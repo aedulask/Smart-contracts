@@ -1,70 +1,194 @@
-# Getting Started with Create React App
+# AGRICON - Blockchain Contract Farming System
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+AGRICON is a local Ethereum dApp that manages contract farming agreements between a buyer and a farmer.
 
-## Available Scripts
+It demonstrates a full on-chain workflow:
+1. Buyer creates a contract
+2. Farmer accepts it
+3. Buyer pays advance
+4. Farmer marks delivery
+5. Buyer releases final payment
 
-In the project directory, you can run:
+## Overview
 
-### `npm start`
+AGRICON is built as a Web3-enabled React app connected to a Solidity smart contract.  
+The smart contract acts as the source of truth for state transitions, user permissions, and ETH payment logic.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## Tech Stack
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+- Frontend: React.js, Web3.js, Bootstrap
+- Smart Contract: Solidity
+- Local Blockchain: Ganache
+- Wallet: MetaMask
+- Deployment & Compile: Remix IDE
+- Runtime/Tooling: Node.js, npm
 
-### `npm test`
+## Project Structure
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```text
+agricon/
+  contracts/
+    Agricon.sol              # Solidity smart contract
+  src/
+    App.js                   # Main dApp UI and interaction logic
+    blockchain.js            # Blockchain helper loader
+    AgriconABI.json          # Contract ABI (from Remix compile output)
+    config.js                # Chain/address config
+    index.js
+  .env.example               # Sample environment variable format
+  package.json
+```
 
-### `npm run build`
+## Smart Contract Logic (Core)
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+The contract stores each farming agreement in:
+- `struct ContractDetails`
+- `mapping(uint256 => ContractDetails) public contracts`
+- `uint256 public contractCount`
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Lifecycle:
+- `Status.Created`
+- `Status.Accepted`
+- `Status.Delivered`
+- `Status.Completed`
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Main functions:
+- `createContract(address farmer, string cropName, uint quantity, uint price)`
+- `acceptContract(uint id)`
+- `payAdvance(uint id)` payable
+- `markDelivered(uint id)`
+- `releasePayment(uint id)` payable
 
-### `npm run eject`
+Security/business checks include:
+- role-based access (`buyer` vs `farmer`)
+- status transition checks
+- ETH validation for advance/final payments
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+## Frontend-Web3 Integration
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+Frontend flow:
+1. Connect MetaMask (`eth_requestAccounts`)
+2. Read and validate chain id (`eth_chainId`)
+3. Ensure Ganache network (`0x539` for 1337, `0x1691` for 5777)
+4. Build contract instance from ABI + address
+5. Validate deployed bytecode at address (`eth_getCode`)
+6. Send transactions through `contract.methods.<fn>().send(...)`
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+Payable calls include:
+- `.send({ from, value: web3.utils.toWei(amountEth, "ether") })`
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+## Setup Instructions (Local Development)
 
-## Learn More
+## 1) Install dependencies
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+```bash
+npm install
+```
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+## 2) Start Ganache
 
-### Code Splitting
+Keep Ganache running and note:
+- RPC URL (usually `http://127.0.0.1:7545`)
+- Chain ID (1337 or 5777)
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+## 3) Configure MetaMask
 
-### Analyzing the Bundle Size
+Add/select custom network:
+- RPC URL: `http://127.0.0.1:7545`
+- Chain ID: match Ganache chain id exactly
+- Currency: `ETH`
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+Import a funded Ganache account private key into MetaMask.
 
-### Making a Progressive Web App
+## 4) Deploy contract in Remix
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+1. Open `contracts/Agricon.sol` in Remix
+2. Compile
+3. Deploy using `Injected Provider - MetaMask`
+4. Ensure MetaMask is on Ganache network while deploying
+5. Copy deployed contract address
 
-### Advanced Configuration
+## 5) Configure frontend contract address
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+Preferred:
+1. Create `.env` in project root
+2. Add:
 
-### Deployment
+```env
+REACT_APP_AGRICON_ADDRESS=0xYourDeployedContractAddress
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
+Alternative:
+- Use the Contract Connection card in UI and load address at runtime
 
-### `npm run build` fails to minify
+## 6) Update ABI
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+Copy ABI from Remix (same compiled/deployed contract) into:
+- `src/AgriconABI.json`
+
+## 7) Run app
+
+```bash
+npm start
+```
+
+Open: `http://localhost:3000`
+
+## Usage Flow
+
+1. Connect wallet in MetaMask
+2. Ensure app shows Ganache chain id (`0x539` or `0x1691`)
+3. Load deployed contract address
+4. Create contract (buyer)
+5. Accept contract (farmer)
+6. Pay advance (buyer)
+7. Mark delivered (farmer)
+8. Release final payment (buyer)
+
+## Build
+
+```bash
+npm run build
+```
+
+## Troubleshooting
+
+## Wrong network (`0x1`) shown in app
+
+- MetaMask is on mainnet. Switch to local Ganache network.
+
+## "No contract deployed at ... on selected network"
+
+- Address has no bytecode on current chain.
+- Redeploy in Remix on current Ganache session.
+- Update address in `.env` or UI loader.
+
+## MetaMask shows plain "Transfer request" instead of "Contract interaction"
+
+- Usually ABI/address/network mismatch.
+- Ensure all 3 match the same deployment:
+  - deployed address
+  - ABI from same compilation
+  - correct chain id in MetaMask
+
+## Ganache restart broke working setup
+
+- Ganache often resets blockchain state and addresses.
+- Redeploy contract and update address again.
+
+## Notes for Reviewers
+
+This is a foundational prototype focused on:
+- correct blockchain state flow
+- wallet-signed contract interactions
+- deterministic local testing
+
+Suggested future enhancements:
+- contract status dashboard by ID
+- event timeline viewer
+- automated Solidity tests (Hardhat/Truffle)
+- role-aware UX guidance and stronger validation
+
+## License
+
+For academic/project use. Add a formal license file if needed (MIT recommended).
