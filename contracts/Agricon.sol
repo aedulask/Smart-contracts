@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.0;
 
 contract Agricon {
-    enum Status {
-        Created,
-        Accepted,
-        Delivered,
-        Completed
+
+    address public admin;
+
+    constructor() {
+        admin = msg.sender;
     }
+
+    enum Status { Created, Accepted, Delivered, Completed }
 
     struct ContractDetails {
         uint256 id;
@@ -20,27 +22,41 @@ contract Agricon {
         Status status;
     }
 
-    mapping(uint256 => ContractDetails) public contracts;
-    uint256 public contractCount;
+    uint256 public contractCount = 0;
 
-    event ContractCreated(uint256 id, address indexed buyer, address indexed farmer);
+    mapping(uint256 => ContractDetails) public contracts;
+
+    // EVENTS
+    event ContractCreated(uint256 id, address farmer, address buyer);
     event ContractAccepted(uint256 id);
     event AdvancePaid(uint256 id, uint256 amount);
     event CropDelivered(uint256 id);
     event PaymentReleased(uint256 id, uint256 amount);
 
+    // -----------------------------
+    // MODIFIER
+    // -----------------------------
+    modifier validContract(uint256 _id) {
+        require(_id > 0 && _id <= contractCount, "Invalid contract ID");
+        _;
+    }
+
+    // -----------------------------
+    // CREATE CONTRACT (ANY USER CAN CREATE)
+    // -----------------------------
     function createContract(
         address _farmer,
         string memory _cropName,
         uint256 _quantity,
         uint256 _price
-    ) external {
-        require(_farmer != address(0), "Invalid farmer");
-        require(bytes(_cropName).length > 0, "Crop required");
-        require(_quantity > 0, "Quantity must be > 0");
-        require(_price > 0, "Price must be > 0");
+    ) public {
+
+        require(_farmer != address(0), "Invalid farmer address");
+        require(_price > 0, "Price must be greater than zero");
+        require(_quantity > 0, "Quantity must be greater than zero");
 
         contractCount++;
+
         contracts[contractCount] = ContractDetails({
             id: contractCount,
             farmer: _farmer,
@@ -52,55 +68,77 @@ contract Agricon {
             status: Status.Created
         });
 
-        emit ContractCreated(contractCount, msg.sender, _farmer);
+        emit ContractCreated(contractCount, _farmer, msg.sender);
     }
 
-    function acceptContract(uint256 _id) external {
+    // -----------------------------
+    // FARMER ACCEPTS CONTRACT
+    // -----------------------------
+    function acceptContract(uint256 _id) public validContract(_id) {
+
         ContractDetails storage c = contracts[_id];
-        require(c.id != 0, "Contract not found");
+
         require(msg.sender == c.farmer, "Only farmer can accept");
-        require(c.status == Status.Created, "Not in Created state");
+        require(c.status == Status.Created, "Invalid status");
 
         c.status = Status.Accepted;
+
         emit ContractAccepted(_id);
     }
 
-    function payAdvance(uint256 _id) external payable {
-        ContractDetails storage c = contracts[_id];
-        require(c.id != 0, "Contract not found");
-        require(msg.sender == c.buyer, "Only buyer can pay");
-        require(c.status == Status.Accepted, "Not in Accepted state");
-        require(msg.value > 0, "Advance must be > 0");
-        require(c.advancePaid == 0, "Advance already paid");
-        require(msg.value < c.price, "Advance must be less than full price");
+    // -----------------------------
+    // BUYER PAYS ADVANCE
+    // -----------------------------
+    function payAdvance(uint256 _id) public payable validContract(_id) {
 
-        c.advancePaid = msg.value;
-        payable(c.farmer).transfer(msg.value);
+        ContractDetails storage c = contracts[_id];
+
+        require(msg.sender == c.buyer, "Only buyer can pay");
+        require(c.status == Status.Accepted, "Contract not accepted");
+        require(msg.value > 0, "Send ETH");
+        require(c.advancePaid + msg.value <= c.price, "Exceeds total price");
+
+        c.advancePaid += msg.value;
+
         emit AdvancePaid(_id, msg.value);
     }
 
-    function markDelivered(uint256 _id) external {
+    // -----------------------------
+    // FARMER MARKS DELIVERY
+    // -----------------------------
+    function markDelivered(uint256 _id) public validContract(_id) {
+
         ContractDetails storage c = contracts[_id];
-        require(c.id != 0, "Contract not found");
-        require(msg.sender == c.farmer, "Only farmer can mark delivered");
-        require(c.status == Status.Accepted, "Not in Accepted state");
-        require(c.advancePaid > 0, "Advance not paid");
+
+        require(msg.sender == c.farmer, "Only farmer");
+        require(c.status == Status.Accepted, "Invalid status");
 
         c.status = Status.Delivered;
+
         emit CropDelivered(_id);
     }
 
-    function releasePayment(uint256 _id) external payable {
-        ContractDetails storage c = contracts[_id];
-        require(c.id != 0, "Contract not found");
-        require(msg.sender == c.buyer, "Only buyer can release");
-        require(c.status == Status.Delivered, "Not in Delivered state");
+    // -----------------------------
+    // BUYER RELEASES PAYMENT
+    // -----------------------------
+    function releasePayment(uint256 _id) public payable validContract(_id) {
 
-        uint256 remaining = c.price - c.advancePaid;
-        require(msg.value == remaining, "Incorrect final payment");
+        ContractDetails storage c = contracts[_id];
+
+        require(msg.sender == c.buyer, "Only buyer");
+        require(c.status == Status.Delivered, "Crop not delivered");
+
+        uint256 remainingPayment = c.price - c.advancePaid;
+
+        require(msg.value == remainingPayment, "Incorrect remaining payment");
+
+        uint256 totalPayment = c.advancePaid + msg.value;
+
+        (bool success, ) = payable(c.farmer).call{value: totalPayment}("");
+        require(success, "Transfer failed");
 
         c.status = Status.Completed;
-        payable(c.farmer).transfer(msg.value);
-        emit PaymentReleased(_id, msg.value);
+
+        emit PaymentReleased(_id, totalPayment);
     }
 }

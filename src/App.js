@@ -10,6 +10,7 @@ const chainContractStorageKey = (id) => `agricon_contract_address_${id}`;
 const CONTRACT_STATUS_LABELS = ["Created", "Accepted", "Delivered", "Completed"];
 
 function App() {
+  const [contractsList, setContractsList] = useState([]);
   const [account, setAccount] = useState("");
   const [chainId, setChainId] = useState("");
   const [web3, setWeb3] = useState(null);
@@ -17,14 +18,13 @@ function App() {
   const [loadedContractAddress, setLoadedContractAddress] = useState("");
   const [status, setStatus] = useState("Connecting wallet...");
   const [error, setError] = useState("");
-  const [contractAddressInput, setContractAddressInput] = useState(
-    () => CONTRACT_ADDRESS || localStorage.getItem(GLOBAL_CONTRACT_STORAGE_KEY) || ""
-  );
+  const [contractAddressInput, setContractAddressInput] = useState("");
 
   const [farmer, setFarmer] = useState("");
   const [crop, setCrop] = useState("");
   const [quantity, setQuantity] = useState("");
   const [priceEth, setPriceEth] = useState("");
+  const [priceINR, setPriceINR] = useState("");
 
   const [contractId, setContractId] = useState("");
   const [advanceEth, setAdvanceEth] = useState("0.1");
@@ -38,55 +38,106 @@ function App() {
     paymentPlanSet: false
   });
 
-  const initBlockchain = useCallback(async () => {
-    try {
-      if (!window.ethereum) {
-        throw new Error("MetaMask not found. Install extension and refresh.");
-      }
+  const convertINRtoETH = (inr) => {
+  const rate = 300000; // ₹3 lakh ≈ 1 ETH
+  return (inr / rate).toFixed(6);
+};
 
-      const web3Instance = new Web3(window.ethereum);
-      await window.ethereum.request({ method: "eth_requestAccounts" });
+const handlePriceChange = (value) => {
+  setPriceINR(value);
 
-      const currentChainId = await window.ethereum.request({
-        method: "eth_chainId"
+  if (value) {
+    const eth = convertINRtoETH(value);
+    setPriceEth(eth);
+  } else {
+    setPriceEth("");
+  }
+};
+    async function loadAllContracts() {
+  try {
+    requireReady();
+
+    const total = await contract.methods.contractCount().call();
+    let temp = [];
+
+    for (let i = 1; i <= total; i++) {
+      const c = await contract.methods.contracts(i).call();
+
+      temp.push({
+        id: c.id,
+        crop: c.cropName,
+        quantity: c.quantity,
+        price: web3.utils.fromWei(c.price, "ether"),
+        status: CONTRACT_STATUS_LABELS[c.status],
+        farmer: c.farmer,
+        buyer: c.buyer
       });
-      setChainId(currentChainId);
-
-      if (!GANACHE_CHAIN_IDS.has(currentChainId)) {
-        throw new Error(
-          `Wrong network (${currentChainId}). Switch MetaMask to Ganache (1337 or 5777).`
-        );
-      }
-
-      const accounts = await web3Instance.eth.getAccounts();
-      const active = accounts?.[0];
-      if (!active) {
-        throw new Error("No wallet account connected.");
-      }
-
-      setWeb3(web3Instance);
-      setAccount(active);
-      setError("");
-      const chainAddress =
-        localStorage.getItem(chainContractStorageKey(currentChainId)) || "";
-      const preferredAddress = (chainAddress || contractAddressInput || "").trim();
-
-      if (!preferredAddress) {
-        setContract(null);
-        setLoadedContractAddress("");
-        setStatus("Wallet connected. Enter deployed contract address.");
-        return;
-      }
-
-      setContractAddressInput(preferredAddress);
-      setStatus("Wallet connected. Loading contract...");
-      await loadContractInstance(web3Instance, preferredAddress, currentChainId);
-    } catch (e) {
-      setError(e.message || "Initialization failed.");
-      setStatus("Connection failed.");
-      setContract(null);
     }
-  }, [contractAddressInput]);
+
+    setContractsList(temp);
+    setStatus("All contracts loaded.");
+  } catch (e) {
+    setError(e.message || "Failed to load contracts.");
+  }
+}
+
+  const initBlockchain = useCallback(async () => {
+  try {
+    if (!window.ethereum) {
+      throw new Error("MetaMask not found. Install extension and refresh.");
+    }
+
+    const web3Instance = new Web3(window.ethereum);
+
+    // ✅ ONLY MetaMask account (FIX)
+    const accounts = await window.ethereum.request({
+      method: "eth_requestAccounts",
+      params: []
+    });
+
+    const active = accounts[0];
+
+    if (!active) {
+      throw new Error("No wallet account connected.");
+    }
+
+    setAccount(active);
+    console.log("Connected account:", active);
+
+    const currentChainId = await window.ethereum.request({
+      method: "eth_chainId"
+    });
+    setChainId(currentChainId);
+
+    if (!GANACHE_CHAIN_IDS.has(currentChainId)) {
+      throw new Error(
+        `Wrong network (${currentChainId}). Switch MetaMask to Ganache (1337 or 5777).`
+      );
+    }
+
+    setWeb3(web3Instance);
+    setError("");
+
+    const chainAddress =
+      localStorage.getItem(chainContractStorageKey(currentChainId)) || "";
+    const preferredAddress = (chainAddress || contractAddressInput || "").trim();
+
+    if (!preferredAddress) {
+      setContract(null);
+      setLoadedContractAddress("");
+      setStatus("Wallet connected. Enter deployed contract address.");
+      return;
+    }
+
+    //setContractAddressInput(preferredAddress);
+    setStatus("Wallet connected. Loading contract...");
+    await loadContractInstance(web3Instance, preferredAddress, currentChainId);
+  } catch (e) {
+    setError(e.message || "Initialization failed.");
+    setStatus("Connection failed.");
+    setContract(null);
+  }
+}, [contractAddressInput]);
 
   useEffect(() => {
     initBlockchain();
@@ -96,8 +147,8 @@ function App() {
     }
 
     const handleAccountsChanged = async (accounts) => {
-      setAccount(accounts?.[0] || "");
-      setStatus("Account changed.");
+    console.log("Account changed:", accounts[0]);
+    window.location.reload();
     };
 
     const handleChainChanged = () => {
@@ -331,7 +382,29 @@ function App() {
             {networkName}
           </span>
         </section>
+        <section className="panel-card">
+  <h3>All Contracts</h3>
 
+  <button
+    className="btn btn-dashboard btn-soft mb-3"
+    onClick={loadAllContracts}
+  >
+    Load All Contracts
+  </button>
+
+  {contractsList.length > 0 ? (
+    contractsList.map((c, index) => (
+      <div key={index} className="inspector-box mb-2">
+        <p><b>ID:</b> {c.id}</p>
+        <p><b>Crop:</b> {c.crop}</p>
+        <p><b>Status:</b> {c.status}</p>
+        <p><b>Price:</b> {c.price} ETH</p>
+      </div>
+    ))
+  ) : (
+    <p>No contracts loaded yet.</p>
+  )}
+</section>
         <section className="hero-panel mb-3">
           <div className="hero-copy">
             <h1 className="hero-title mb-2">Professional Contract Operations Dashboard</h1>
@@ -439,11 +512,16 @@ function App() {
                 onChange={(e) => setQuantity(e.target.value)}
               />
               <input
-                className="form-control mb-3"
-                placeholder="Total Price (ETH)"
-                value={priceEth}
-                onChange={(e) => setPriceEth(e.target.value)}
-              />
+               className="form-control mb-2"
+                placeholder="Price in INR"
+                value={priceINR}
+               onChange={(e) => handlePriceChange(e.target.value)}
+/>
+
+<p style={{ color: "#00d4ff" }}>
+  Converted ETH: {priceEth || "0"}
+</p>
+              
               <button className="btn btn-dashboard btn-primary-fill" onClick={createContract}>
                 Create Contract
               </button>
